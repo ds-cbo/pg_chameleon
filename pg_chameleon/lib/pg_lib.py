@@ -686,7 +686,8 @@ class pg_engine(object):
             self.logger.error("Undefined database connection string. Exiting now.")
             sys.exit()
         elif self.pgsql_conn:
-            self.logger.debug("There is already a database connection active.")
+            # self.logger.debug("There is already a database connection active.")
+            pass
 
 
     def disconnect_db(self):
@@ -3883,8 +3884,12 @@ class pg_engine(object):
             binlog_file = None
             binlog_pos = None
 
+        has_pkey = table_pkey is not None and len(table_pkey) > 0
 
-        if table_pkey is not None and len(table_pkey) > 0:
+        # XXX: what happens if we ignore this?
+        has_pkey = True
+
+        if has_pkey:
             sql_insert = """
                 INSERT INTO sch_chameleon.t_replica_tables
                     (
