@@ -69,8 +69,9 @@ class replica_engine(object):
             Class constructor.
         """
         if os.geteuid()==0:
-            print ("pg_chameleon cannot be run as root")
-            sys.exit(10)
+            # print ("pg_chameleon cannot be run as root")
+            # sys.exit(10)
+            pass
 
 
         self.catalog_version = '2.0.10'
@@ -176,6 +177,16 @@ class replica_engine(object):
                 self.pg_engine.disconnect_db()
                 sys.exit()
 
+    def __getstate__(self):
+        res = self.__dict__
+        res = res.copy()
+
+        # don't need those in the forked processes, and we cannot pickle them
+        for k in ('read_daemon', 'replay_daemon'):
+            if k in res:
+                del res[k]
+        return res
+
 
     def count_replica_schema(self):
         """
@@ -225,14 +236,15 @@ class replica_engine(object):
         """
             The method loads the configuration from the file specified in the args.config parameter.
         """
-        local_confdir = "%s/.pg_chameleon/configuration/" % os.path.expanduser('~')
+        local_confdir = "%s/.pg_chameleon/configuration" % os.path.expanduser('~')
         self.config_file = '%s/%s.yml'%(local_confdir, self.args.config)
 
-        if not os.path.isfile(self.config_file):
+        try:
+            config_file = open(self.config_file, 'r')
+        except IOError:
             print("**FATAL - configuration file missing. Please ensure the file %s is present." % (self.config_file))
             sys.exit()
 
-        config_file = open(self.config_file, 'r')
         pyyml=str(get_distribution('PyYAML')).split(' ')[1]
         if pyyml<='3.13':
             self.config = yaml.load(config_file.read())

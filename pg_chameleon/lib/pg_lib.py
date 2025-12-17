@@ -400,7 +400,7 @@ class pgsql_source(object):
         db_copy = self.__connect_db(False)
         db_conn = db_copy["connection"]
         db_cursor = db_copy["cursor"]
-        sql_get_idx = """
+        sql_get_idx = r"""
             SELECT
                 CASE
                     WHEN con.conname IS NOT NULL
@@ -671,7 +671,13 @@ class pg_engine(object):
             dedicated connection and cursor.
         """
         if self.dest_conn and not self.pgsql_conn:
-            strconn = "dbname=%(database)s user=%(user)s host=%(host)s password=%(password)s port=%(port)s"  % self.dest_conn
+            strconn = "dbname=%(database)s user=%(user)s host=%(host)s password=%(password)s port=%(port)s"  % {
+                'user': '',
+                'host': '',
+                'password': '',
+                'port': '',
+                **self.dest_conn
+            }
             self.pgsql_conn = psycopg2.connect(strconn)
             self.pgsql_conn .set_client_encoding(self.dest_conn["charset"])
             self.set_autocommit_db(True)
@@ -3878,7 +3884,7 @@ class pg_engine(object):
             binlog_pos = None
 
 
-        if len(table_pkey) > 0:
+        if table_pkey is not None and len(table_pkey) > 0:
             sql_insert = """
                 INSERT INTO sch_chameleon.t_replica_tables
                     (

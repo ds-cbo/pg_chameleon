@@ -111,25 +111,35 @@ class mysql_source(object):
             sys.exit()
 
 
+    def db_conf(self):
+        db_conn = self.source_config["db_conn"]
+        db_conn = {key:str(value) for key, value in db_conn.items()}
+
+        db_conn = {
+            'port': '0',
+            'connect_timeout': '0',
+            'host': '',
+            'user': '',
+            'password': '',
+            'charset': '',
+            **db_conn,
+        }
+
+        db_conn["port"] = int(db_conn["port"])
+        db_conn["connect_timeout"] = int(db_conn["connect_timeout"])
+
+        return db_conn
+
+
     def connect_db_buffered(self):
         """
             The method creates a new connection to the mysql database.
             The connection is made using the dictionary type cursor factory, which is buffered.
         """
-        db_conn = self.source_config["db_conn"]
-        db_conn = {key:str(value) for key, value in db_conn.items()}
-        db_conn["port"] = int(db_conn["port"])
-        db_conn["connect_timeout"] = int(db_conn["connect_timeout"])
-
-
+        db_conn = self.db_conf()
 
         self.conn_buffered=pymysql.connect(
-            host = db_conn["host"],
-            user = db_conn["user"],
-            port = db_conn["port"],
-            password = db_conn["password"],
-            charset = db_conn["charset"],
-            connect_timeout = db_conn["connect_timeout"],
+            **db_conn,
             cursorclass=pymysql.cursors.DictCursor
         )
         self.charset = db_conn["charset"]
@@ -154,17 +164,10 @@ class mysql_source(object):
             The method creates a new connection to the mysql database.
             The connection is made using the unbuffered cursor factory.
         """
-        db_conn = self.source_config["db_conn"]
-        db_conn = {key:str(value) for key, value in db_conn.items()}
-        db_conn["port"] = int(db_conn["port"])
-        db_conn["connect_timeout"] = int(db_conn["connect_timeout"])
+        db_conn = self.db_conf()
+
         self.conn_unbuffered=pymysql.connect(
-            host = db_conn["host"],
-            user = db_conn["user"],
-            port = db_conn["port"],
-            password = db_conn["password"],
-            charset = db_conn["charset"],
-            connect_timeout = db_conn["connect_timeout"],
+            **db_conn,
             cursorclass=pymysql.cursors.SSCursor
         )
         self.charset = db_conn["charset"]
@@ -216,8 +219,8 @@ class mysql_source(object):
         """
         self.limit_tables = {}
         self.skip_tables = {}
-        limit_tables = self.source_config["limit_tables"]
-        skip_tables = self.source_config["skip_tables"]
+        limit_tables = self.source_config.get("limit_tables", {})
+        skip_tables = self.source_config.get("skip_tables", {})
 
         if self.tables !='*':
             tables = [table.strip() for table in self.tables.split(',')]
@@ -581,8 +584,19 @@ class mysql_source(object):
         """
         if not self.conn_buffered.open:
             self.connect_db_buffered()
-        sql_master = "SHOW MASTER STATUS;"
-        self.cursor_buffered.execute(sql_master)
+
+        try:
+            sql_master = "SHOW MASTER STATUS;"
+            self.cursor_buffered.execute(sql_master)
+        except pymysql.err.ProgrammingError as pe:
+            # 1064: You have an error in your SQL syntax
+            if pe.args[0] != 1064:
+                raise
+
+            # MySQL 8.4+
+            sql_master = "SHOW BINARY LOG STATUS;"
+            self.cursor_buffered.execute(sql_master)
+
         master_status = self.cursor_buffered.fetchall()
         return master_status
 
@@ -635,7 +649,12 @@ class mysql_source(object):
         total_slices = len(range_slices)
         slice = range_slices[0]
         self.logger.debug("The table %s.%s will be copied in %s  estimated slice(s) of %s rows, using a transaction %s"  % (schema, table, total_slices, copy_limit, table_txs))
-        out_file = '%s/%s_%s.csv' % (self.out_dir, schema, table )
+
+        if self.copy_mode == 'file':
+            out_file = '%s/%s_%s.csv' % (self.out_dir, schema, table )
+        else:
+            out_file = None
+
         self.lock_table(schema, table)
         master_status = self.get_master_coordinates()
 
@@ -921,8 +940,11 @@ class mysql_source(object):
         except KeyError:
             self.logger.error("The source %s doesn't exists " % (self.source))
             sys.exit()
-        self.out_dir = self.source_config["out_dir"]
         self.copy_mode = self.source_config["copy_mode"]
+        if self.copy_mode == 'file':
+            self.out_dir = self.source_config["out_dir"]
+        else:
+            self.out_dir = None
         self.pg_engine.lock_timeout = self.source_config["lock_timeout"]
         self.pg_engine.grant_select_to = self.source_config["grant_select_to"]
 
